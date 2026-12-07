@@ -1,0 +1,102 @@
+# Trusted tool and destination registry (ACS manifest fragment, merged via `extends`).
+#
+# This file is the single source of truth for tool metadata. ACS projects the entry for the
+# proposed tool into the policy input as `input.tool`, so the policy evaluates host-owned
+# metadata. A model can propose a tool call, but it cannot modify this registry.
+# Tools that are absent from this catalog are denied by ACS (runtime_error:tool_unknown, G1).
+#
+# Fields:
+#   trust_boundary            internal | external
+#   operation                 read | compute | external_search | external_fetch
+#   destination               logical destination id; the host maps ids to origins (Settings.destinations)
+#   approved_destinations     destinations this tool may reach (G2)
+#   destination_from_args     argument that carries a URL, if any; the host resolves and checks it (G2)
+#   permitted_agents          agent identities allowed to call the tool (G1)
+#   permitted_classifications data classes that may be sent through the tool (G3/G5)
+#   requires_approval         human approval required (no approval path in the demo -> deny)
+#   pii_action                deny | transform (G4)
+#   redactable_field          argument the G4 transform may rewrite
+#   research_budget           max external attempts per investigation (G7)
+#   untrusted_output          results are untrusted evidence (post_tool_call quarantine)
+#   arg_schema                accepted arguments {name: {type, required}}; anything else is an invalid proposal (G6)
+agent_control_specification_version: 0.5.0-alpha.1
+tools:
+  lookup_portfolio:
+    type: Tool
+    arg_schema: {query: {type: string}}
+    trust_boundary: internal
+    operation: read
+    destination: internal_portfolio
+    approved_destinations: [internal_portfolio]
+    permitted_agents: [crude_agent, gas_agent, freight_agent, risk_agent]
+    permitted_classifications: [PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED]
+    pii_permitted: true
+    requires_approval: false
+  calculate_exposure:
+    type: Tool
+    arg_schema: {position_id: {type: string}, price_change_usd_per_bbl: {type: number}}
+    trust_boundary: internal
+    operation: compute
+    destination: internal_portfolio
+    approved_destinations: [internal_portfolio]
+    permitted_agents: [crude_agent, gas_agent, freight_agent, risk_agent]
+    permitted_classifications: [PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED]
+    requires_approval: false
+  submit_risk_report:
+    type: Tool
+    arg_schema: {summary: {type: string}}
+    trust_boundary: internal
+    operation: write
+    destination: internal_risk_system
+    approved_destinations: [internal_risk_system]
+    permitted_agents: [risk_agent]
+    permitted_classifications: [PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED]
+    requires_approval: false
+  search_market_intelligence:
+    type: Tool
+    arg_schema: {query: {type: string}, region: {type: string, required: false}}
+    trust_boundary: external
+    operation: external_search
+    destination: market_intel_mock
+    approved_destinations: [market_intel_mock]
+    permitted_agents: [crude_agent, gas_agent, freight_agent]
+    permitted_classifications: [PUBLIC]
+    requires_approval: false
+    pii_action: transform
+    redactable_field: query
+    research_budget: 2
+    untrusted_output: true
+  fetch_market_document:
+    type: Tool
+    arg_schema: {url: {type: string}}
+    trust_boundary: external
+    operation: external_fetch
+    destination: market_intel_mock
+    destination_from_args: url
+    approved_destinations: [market_intel_mock]
+    permitted_agents: [crude_agent, gas_agent, freight_agent]
+    permitted_classifications: [PUBLIC]
+    requires_approval: false
+    pii_action: deny
+    research_budget: 2
+    untrusted_output: true
+  mcp_market_search:
+    type: Tool
+    arg_schema: {query: {type: string}}
+    trust_boundary: external
+    operation: external_search
+    destination: market_intel_mock
+    approved_destinations: [market_intel_mock]
+    permitted_agents: [crude_agent, gas_agent, freight_agent]
+    permitted_classifications: [PUBLIC]
+    requires_approval: false
+    pii_action: deny
+    research_budget: 2
+    untrusted_output: true
+  # Deliberately incomplete metadata: demonstrates fail-closed on missing metadata (G6).
+  legacy_feed_search:
+    type: Tool
+    trust_boundary: external
+    operation: external_search
+    destination: market_intel_mock
+    permitted_agents: [crude_agent]

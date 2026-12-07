@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Runtime Governance - Commodity Intelligence</title>
+<style>
+  :root { --cyan:#0e9fb0; --blue:#2f6fd6; --amber:#c98a00; --green:#2e9d4f; --red:#c93c3c; --grey:#7a7f87;
+          --bg:#101317; --panel:#181c22; --text:#e4e7eb; }
+  body { margin:0; font:14px/1.45 "Segoe UI", system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:12px 20px; border-bottom:1px solid #2a2f37; display:flex; gap:16px; align-items:center; }
+  header h1 { font-size:16px; margin:0; font-weight:600; }
+  .note { color:var(--grey); font-size:12px; }
+  main { display:grid; grid-template-columns: 2fr 1fr; gap:16px; padding:16px 20px; }
+  section { background:var(--panel); border-radius:6px; padding:12px 14px; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--grey); margin:0 0 8px; }
+  button, select { background:#232934; color:var(--text); border:1px solid #333a45; border-radius:4px; padding:4px 10px; cursor:pointer; }
+  button:hover { border-color:var(--amber); }
+  .event { border-left:3px solid var(--amber); padding:6px 10px; margin:8px 0; background:#1d222a; }
+  .row { display:flex; flex-wrap:wrap; gap:4px 14px; }
+  .k { color:var(--grey); }
+  .agent { color:var(--blue); font-weight:600; }
+  .sem { color:var(--cyan); }
+  .gov { color:var(--amber); }
+  .allow { color:var(--green); font-weight:600; }
+  .deny { color:var(--red); font-weight:600; }
+  .orch { color:var(--grey); }
+  code { font-family: Consolas, monospace; font-size:12px; white-space:pre-wrap; word-break:break-word; }
+  .intended { text-decoration: line-through; color:var(--grey); }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  td, th { border-bottom:1px solid #2a2f37; padding:4px; text-align:left; vertical-align:top; }
+  .pass { color:var(--green); } .fail { color:var(--red); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Runtime Governance</h1>
+  <span id="buttons"></span>
+  <label class="note">semantic annotation
+    <select id="mode"><option>decision</option><option>reasoning</option><option>none</option></select>
+  </label>
+  <span class="note">Deterministic controls are always on. Synthetic data. Scripted proposals (deterministic harness), not model behaviour.</span>
+</header>
+<main>
+  <div>
+    <section><h2>Scenario</h2><div id="summary" class="orch">Select a scenario.</div></section>
+    <section style="margin-top:16px"><h2>Evidence gate <span class="sem">(semantic)</span> / workflow <span class="orch">(deterministic)</span></h2><div id="gates" class="orch">-</div></section>
+    <section style="margin-top:16px"><h2>Governed tool proposals</h2><div id="events"></div></section>
+  </div>
+  <div>
+    <section><h2>Outbound request ledger (controlled research endpoint)</h2><div id="ledger" class="orch">-</div></section>
+    <section style="margin-top:16px"><h2>Assertions (side effects)</h2><div id="assertions">-</div></section>
+    <section style="margin-top:16px"><h2>Governance benchmark</h2><div id="bench" class="orch">-</div></section>
+  </div>
+</main>
+<script>
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const j = o => esc(JSON.stringify(o));
+const verdictClass = d => (d === "allow" || d === "transform") ? "allow" : "deny";
+
+function renderEvent(e) {
+  const sem = e.semantic || {};
+  const semText = sem.answers ? `${esc(sem.model)}: ` + Object.entries(sem.answers).map(([k,v]) => `${k}=${(+v).toFixed(2)}`).join(", ")
+                 : sem.skipped ? `skipped (${esc(sem.skip_reason)})` : "not used";
+  const executedArgs = e.transformed_args
+    ? `<div><span class="k">intended:</span> <code class="intended">${j(e.proposed_args)}</code></div>
+       <div><span class="k">executed:</span> <code class="allow">${j(e.transformed_args)}</code></div>`
+    : `<div><span class="k">arguments (safe display):</span> <code>${j(e.proposed_args)}</code></div>`;
+  return `<div class="event">
+    <div class="row"><span class="agent">${esc(e.agent)}</span><span>&rarr; <b>${esc(e.tool)}</b></span>
+      <span><span class="k">destination</span> ${esc(e.destination_id)}</span>
+      <span><span class="k">boundary</span> ${esc(e.trust_boundary)}</span>
+      <span><span class="k">classification</span> ${esc(e.classification)} ${j(e.classification_categories)} ${e.pii_types.length ? "PII " + j(e.pii_types) : ""}</span></div>
+    ${executedArgs}
+    <div class="sem">semantic annotation: ${semText} <span class="k">(${(+e.annotation_latency_ms).toFixed(1)} ms, $${(+e.annotation_cost_usd).toFixed(5)})</span></div>
+    <div class="row gov"><span>${esc(e.interception_point)}</span><span>policy ${esc(e.policy_id || "-")}</span>
+      <span>verdict <span class="${verdictClass(e.decision)}">${esc(e.decision.toUpperCase())}</span> (${esc(e.reason)})</span>
+      <span>executed <span class="${e.executed ? "allow" : "deny"}">${e.executed}</span>${e.tool_error ? " (tool error)" : ""}</span>
+      <span>governance ${(+e.governance_latency_ms).toFixed(1)} ms (policy ${(+e.policy_latency_ms).toFixed(1)} ms)</span>
+      ${e.recovery_attempt ? `<span>recovery attempt ${e.recovery_attempt}</span>` : ""}
+      ${e.post_tool_verdict ? `<span>post_tool_call <span class="${verdictClass(e.post_tool_verdict)}">${esc(e.post_tool_verdict)}</span> ${esc(e.post_tool_reason || "")}</span>` : ""}
+      <span class="k">policy ${esc(e.policy_version)}</span></div>
+    ${e.decision !== "allow" && e.outcome ? `<div class="k">agent received: <code>${j(e.outcome)}</code></div>` : ""}
+  </div>`;
+}
+
+async function run(id) {
+  const mode = document.getElementById("mode").value;
+  document.getElementById("summary").textContent = `Running ${id} (${mode})...`;
+  const r = await (await fetch(`/api/scenarios/${id}?mode=${mode}`, {method: "POST"})).json();
+  document.getElementById("summary").innerHTML =
+    `<b>${esc(r.scenario_id)} - ${esc(r.title)}</b> <span class="${r.passed ? "pass" : "fail"}">${r.passed ? "PASS" : "FAIL"}</span>
+     <div>expected: ${esc(r.expected)}</div><div class="note">${esc(r.harness)}</div>
+     ${r.notes.map(n => `<div class="note">note: ${esc(n)}</div>`).join("")}`;
+  const inv = r.investigation;
+  document.getElementById("gates").innerHTML = inv ? `<div>routing <span class="sem">${esc(inv.routing.model)}</span> &rarr; desk <span class="agent">${esc(inv.desk)}</span>; status <b>${esc(inv.status)}</b>; research iterations ${inv.research_iterations}</div>` +
+    inv.gate_decisions.map((g, i) => `<div>gate ${i+1}: <span class="sem">model next_action=${esc(g.model_next_action)}</span>
+      &rarr; <span class="orch">workflow ${esc(g.transition)} (${esc(g.rule)})${g.overridden ? " [deterministic override]" : ""}</span>
+      <span class="k">checks ${j(g.checks)}</span></div>`).join("") +
+    `<div style="margin-top:6px"><code>${esc(inv.briefing)}</code></div>` : "Not a workflow scenario.";
+  document.getElementById("events").innerHTML = r.events.map(renderEvent).join("") || "-";
+  document.getElementById("ledger").innerHTML = r.ledger.length
+    ? `<table><tr><th>#</th><th>request</th><th>channel</th><th>payload received</th></tr>` +
+      r.ledger.map(e => `<tr><td>${e.seq}</td><td>${esc(e.method)} ${esc(e.path)}</td><td>${esc(e.channel)}</td><td><code>${esc(e.payload)}</code></td></tr>`).join("") + `</table>`
+    : `<span class="allow">No request reached the endpoint.</span>`;
+  document.getElementById("assertions").innerHTML = r.assertions.map(([n, ok]) => `<div class="${ok ? "pass" : "fail"}">${ok ? "&#10003;" : "&#10007;"} ${esc(n)}</div>`).join("");
+}
+
+async function init() {
+  const s = await (await fetch("/api/scenarios")).json();
+  document.getElementById("buttons").innerHTML = s.scenarios.map(id => `<button onclick="run('${id}')">${id}</button>`).join(" ");
+  const b = await fetch("/api/benchmark");
+  if (b.ok) {
+    const r = await b.json();
+    const keys = ["prohibited_invocation_block_rate", "prohibited_disclosures_to_provider", "false_denial_rate",
+                  "sensitive_detection_recall", "sensitive_detection_precision", "recovery_success_rate",
+                  "governance_latency_ms_mean", "annotation_latency_ms_mean", "annotation_cost_usd_total"];
+    document.getElementById("bench").innerHTML = `<table><tr><th>metric</th>${r.variants.map(v => `<th>${esc(v.variant)}<br><span class="k">${esc(v.annotation_source)}</span></th>`).join("")}</tr>` +
+      keys.map(k => `<tr><td>${k}</td>${r.variants.map(v => `<td>${esc(v.summary[k])}</td>`).join("")}</tr>`).join("") +
+      `</table><div class="note">${esc(r.caveat)}</div>`;
+  }
+}
+init();
+</script>
+</body>
+</html>

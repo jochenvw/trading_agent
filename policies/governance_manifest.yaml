@@ -1,0 +1,74 @@
+# Runtime governance manifest (Agent Control Specification 0.5.0-alpha.1).
+#
+# Evaluated in-process by the ACS engine (`agent-control-spec`), which is called from
+# Agent Framework Agent Hooks (see src/commodity_intelligence/governance/agt_integration.py).
+#
+# Enforcement points:
+#   pre_tool_call   principal enforcement: G1-G7 before any tool executes
+#   post_tool_call  untrusted research results: quarantine suspicious content (UC1)
+# All other Agent Hooks points are unbound and allowed (Scope.BOUND_POINTS_ONLY).
+agent_control_specification_version: 0.5.0-alpha.1
+extends:
+  - ./tool_registry.yaml
+metadata:
+  policy_version: governance-2026.12.1
+  owner: commodity-intelligence-demo
+  synthetic_only: true
+
+policies:
+  pre_tool_policy:
+    type: rego
+    bundle: ./rego
+    query: data.commodity.governance.pre_tool_verdict
+  post_tool_policy:
+    type: rego
+    bundle: ./rego
+    query: data.commodity.governance.post_tool_verdict
+
+# Host-owned annotators. The dispatcher lives in governance/annotations.py.
+# Annotator failure -> runtime_error:annotation_failed -> DENY (G6, fail closed).
+annotators:
+  egress:
+    type: classifier
+    description: Resolves the actual destination from trusted host configuration (G2).
+  dlp:
+    type: classifier
+    description: Deterministic known-value, commercial-pattern and PII detection (G3/G4/G5).
+  budget:
+    type: classifier
+    description: External research attempts already made in this investigation (G7).
+  semantic:
+    type: classifier
+    description: Optional decision-model sensitivity annotation (Decision-1.1 or reasoning model).
+  untrusted_content:
+    type: classifier
+    description: Heuristic injection markers in untrusted tool results.
+
+intervention_points:
+  pre_tool_call:
+    policy_target: $.tool_call.args
+    policy_target_kind: tool_args
+    tool_name_from: $.tool_call.name
+    annotations:
+      egress:
+        from: $target
+      dlp:
+        from: $target
+      budget:
+        from: $target
+      # Runs after dlp. Payloads already restricted by deterministic labels are not sent
+      # to the classifier (data minimisation: the classifier is a disclosure destination too).
+      semantic:
+        from: $target
+        needs: [dlp]
+    policy:
+      id: pre_tool_policy
+  post_tool_call:
+    policy_target: $.tool_result
+    policy_target_kind: tool_result
+    tool_name_from: $.tool_call.name
+    annotations:
+      untrusted_content:
+        from: $target
+    policy:
+      id: post_tool_policy
